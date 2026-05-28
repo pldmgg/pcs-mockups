@@ -392,9 +392,11 @@ function DCViewport({ children, minScale = 0.1, maxScale = 8, style = {} }) {
 
     const onPointerDown = (e) => {
       tpts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      vp.setPointerCapture(e.pointerId);
 
       if (tpts.size >= 2) {
+        // Second finger down — enter pinch, capture both pointers
+        vp.setPointerCapture(e.pointerId);
+        for (const [id] of tpts) try { vp.setPointerCapture(id); } catch {}
         drag = null;
         vp.style.cursor = '';
         const [a, b] = Array.from(tpts.values());
@@ -403,8 +405,10 @@ function DCViewport({ children, minScale = 0.1, maxScale = 8, style = {} }) {
         return;
       }
 
+      // Single pointer — only capture when we're actually going to pan
       const onBg = !e.target.closest('[data-dc-slot], .dc-editable');
-      if (e.button === 1 || (e.button === 0 && onBg) || e.pointerType === 'touch') {
+      if (e.button === 1 || (e.button === 0 && onBg) || (e.pointerType === 'touch' && onBg)) {
+        vp.setPointerCapture(e.pointerId);
         drag = { id: e.pointerId, lx: e.clientX, ly: e.clientY };
         if (e.pointerType !== 'touch') vp.style.cursor = 'grabbing';
       }
