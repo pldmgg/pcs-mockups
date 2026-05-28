@@ -385,44 +385,42 @@ function DCViewport({ children, minScale = 0.1, maxScale = 8, style = {} }) {
     const onGestureEnd = (e) => { e.preventDefault(); isGesturing = false; };
 
     // Drag-pan + pinch-zoom via Pointer Events.
-    // Single pointer on bg = pan; two pointers anywhere = pinch-zoom.
+    // 1-finger/mouse = pan; 2-finger = pinch-zoom.
     let drag = null;
-    const activePointers = new Map();
+    const tpts = new Map(); // pointerId -> {x, y}
     let pinchDist0 = 0, pinchScale0 = 1;
 
     const onPointerDown = (e) => {
-      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      tpts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       vp.setPointerCapture(e.pointerId);
 
-      if (activePointers.size === 2) {
+      if (tpts.size >= 2) {
         drag = null;
         vp.style.cursor = '';
-        const pts = Array.from(activePointers.values());
-        const dx = pts[0].x - pts[1].x, dy = pts[0].y - pts[1].y;
-        pinchDist0 = Math.sqrt(dx * dx + dy * dy);
+        const [a, b] = Array.from(tpts.values());
+        pinchDist0 = Math.hypot(a.x - b.x, a.y - b.y);
         pinchScale0 = tf.current.scale;
-      } else if (activePointers.size === 1) {
-        const onBg = !e.target.closest('[data-dc-slot], .dc-editable');
-        if (e.button === 1 || (e.button === 0 && onBg) || e.pointerType === 'touch') {
-          e.preventDefault();
-          drag = { id: e.pointerId, lx: e.clientX, ly: e.clientY };
-          if (e.pointerType !== 'touch') vp.style.cursor = 'grabbing';
-        }
+        return;
+      }
+
+      const onBg = !e.target.closest('[data-dc-slot], .dc-editable');
+      if (e.button === 1 || (e.button === 0 && onBg) || e.pointerType === 'touch') {
+        drag = { id: e.pointerId, lx: e.clientX, ly: e.clientY };
+        if (e.pointerType !== 'touch') vp.style.cursor = 'grabbing';
       }
     };
-    const onPointerMove = (e) => {
-      if (!activePointers.has(e.pointerId)) return;
-      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
-      if (activePointers.size === 2) {
-        if (pinchDist0 === 0) return;
-        const pts = Array.from(activePointers.values());
-        const dx = pts[0].x - pts[1].x, dy = pts[0].y - pts[1].y;
-        const dist = Math.sqrt(dx * dx + dy * dy);
-        const cx = (pts[0].x + pts[1].x) / 2;
-        const cy = (pts[0].y + pts[1].y) / 2;
-        const targetScale = Math.min(maxScale, Math.max(minScale, pinchScale0 * dist / pinchDist0));
-        zoomAt(cx, cy, targetScale / tf.current.scale);
+    const onPointerMove = (e) => {
+      if (!tpts.has(e.pointerId)) return;
+      tpts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (tpts.size >= 2) {
+        if (!pinchDist0) return;
+        const [a, b] = Array.from(tpts.values());
+        const dist = Math.hypot(a.x - b.x, a.y - b.y);
+        const cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+        const next = Math.min(maxScale, Math.max(minScale, pinchScale0 * dist / pinchDist0));
+        zoomAt(cx, cy, next / tf.current.scale);
       } else if (drag && e.pointerId === drag.id) {
         tf.current.x += e.clientX - drag.lx;
         tf.current.y += e.clientY - drag.ly;
@@ -430,14 +428,12 @@ function DCViewport({ children, minScale = 0.1, maxScale = 8, style = {} }) {
         apply();
       }
     };
-    const onPointerUp = (e) => {
-      activePointers.delete(e.pointerId);
+
+    const releasePointer = (e) => {
+      tpts.delete(e.pointerId);
       try { vp.releasePointerCapture(e.pointerId); } catch {}
-      if (activePointers.size < 2) pinchDist0 = 0;
-      if (drag && e.pointerId === drag.id) {
-        drag = null;
-        vp.style.cursor = '';
-      }
+      if (tpts.size < 2) pinchDist0 = 0;
+      if (drag && e.pointerId === drag.id) { drag = null; vp.style.cursor = ''; }
     };
 
     // Host-driven zoom (toolbar % menu). Zooms around viewport centre so the
@@ -476,8 +472,8 @@ function DCViewport({ children, minScale = 0.1, maxScale = 8, style = {} }) {
     vp.addEventListener('gestureend', onGestureEnd, { passive: false });
     vp.addEventListener('pointerdown', onPointerDown);
     vp.addEventListener('pointermove', onPointerMove);
-    vp.addEventListener('pointerup', onPointerUp);
-    vp.addEventListener('pointercancel', onPointerUp);
+    vp.addEventListener('pointerup', releasePointer);
+    vp.addEventListener('pointercancel', releasePointer);
     return () => {
       window.removeEventListener('message', onHostMsg);
       vp.removeEventListener('wheel', onWheel);
@@ -486,8 +482,8 @@ function DCViewport({ children, minScale = 0.1, maxScale = 8, style = {} }) {
       vp.removeEventListener('gestureend', onGestureEnd);
       vp.removeEventListener('pointerdown', onPointerDown);
       vp.removeEventListener('pointermove', onPointerMove);
-      vp.removeEventListener('pointerup', onPointerUp);
-      vp.removeEventListener('pointercancel', onPointerUp);
+      vp.removeEventListener('pointerup', releasePointer);
+      vp.removeEventListener('pointercancel', releasePointer);
     };
   }, [apply, minScale, maxScale]);
 
